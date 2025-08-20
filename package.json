@@ -1,11 +1,11 @@
 {
-  "name": "tbd",
+  "name": "coda-filtered-table-sync",
   "version": "1.0.0",
-  "description": "",
+  "description": "A Coda Pack that syncs filtered columns from other Coda tables based on column name prefixes",
   "license": "ISC",
-  "author": "",
+  "author": "Rami Isaac <https://github.com/ramiisaac>",
   "type": "commonjs",
-  "main": "index.js",
+  "main": "pack.ts",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1"
   },
