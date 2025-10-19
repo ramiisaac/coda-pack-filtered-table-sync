@@ -7,7 +7,10 @@
   "type": "commonjs",
   "main": "pack.ts",
   "scripts": {
-    "test": "npx coda validate pack.ts"
+    "test": "npx coda validate pack.ts",
+    "lint": "eslint pack.ts",
+    "lint:fix": "eslint pack.ts --fix",
+    "format": "prettier --write '*.{ts,tsx,js,jsx,json,md}'"
   },
   "dependencies": {
     "@codahq/packs-sdk": "^1.9.9"
