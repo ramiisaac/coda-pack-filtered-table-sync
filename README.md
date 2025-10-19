@@ -60,11 +60,13 @@ This pack requires a Coda API token to access your documents:
 ### Finding Document and Table IDs
 
 #### Document ID
+
 - Open your source document in Coda
 - Look at the URL: `https://coda.io/d/DOCUMENT_ID/...`
 - Copy the alphanumeric string after `/d/`
 
 #### Table ID
+
 - Right-click on your table and select "Copy link"
 - The URL will be: `https://coda.io/d/DOCUMENT_ID/TABLE_NAME-TABLE_ID`
 - The table ID is the alphanumeric string after the last hyphen
@@ -74,7 +76,9 @@ Alternatively, you can use the Coda API to list tables in a document.
 ## Examples
 
 ### Example 1: Sales Dashboard
+
 If you have a table with columns like:
+
 - `Sales_Revenue`
 - `Sales_Leads`
 - `Sales_Conversions`
@@ -82,12 +86,15 @@ If you have a table with columns like:
 - `Marketing_Impressions`
 
 Using prefix `"Sales_"` will create a filtered view with:
+
 - `Revenue` (prefix removed)
 - `Leads`
 - `Conversions`
 
 ### Example 2: Team-Specific Views
+
 For a project management table with columns:
+
 - `Frontend_Tasks`
 - `Frontend_Bugs`
 - `Backend_Tasks`
@@ -95,11 +102,14 @@ For a project management table with columns:
 - `QA_TestCases`
 
 Using prefix `"Frontend_"` creates a frontend team view with:
+
 - `Tasks`
 - `Bugs`
 
 ### Example 3: Department Reports
+
 Filter financial data by department:
+
 - `Finance_Budget`
 - `Finance_Expenses`
 - `HR_Costs`
@@ -146,21 +156,25 @@ The pack includes comprehensive error handling for common scenarios:
 ### Common Issues
 
 **"Invalid configuration" Error**:
+
 - Verify your document ID and table ID are correct
 - Ensure you have access to the source document
 - Check that your API token is valid
 
 **"No columns start with prefix" Error**:
+
 - Verify the prefix spelling and case
 - Check that columns in your source table actually use this prefix
 - Ensure there are no extra spaces in your prefix
 
 **Authentication Errors**:
+
 - Generate a new API token from your Coda account settings
 - Make sure the token has appropriate permissions
 - Re-enter the token in the pack authentication
 
 **Sync Failures**:
+
 - Check your internet connection
 - Verify the source table still exists
 - Ensure you still have access to the source document
@@ -168,6 +182,7 @@ The pack includes comprehensive error handling for common scenarios:
 ## Support
 
 For issues or questions:
+
 - Check the [Coda API documentation](https://coda.io/developers/apis/v1)
 - Review your API token permissions
 - Verify document and table accessibility
