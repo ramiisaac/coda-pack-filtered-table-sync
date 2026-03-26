@@ -2,26 +2,44 @@
   "name": "coda-filtered-table-sync",
   "version": "1.0.0",
   "description": "A Coda Pack that syncs filtered columns from other Coda tables based on column name prefixes",
-  "license": "ISC",
-  "author": "Rami Isaac <https://github.com/ramiisaac>",
+  "license": "MIT",
+  "author": "Rami Isaac <raisaac@icloud.com>",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ramiisaac/coda_filtered-table-sync"
+  },
+  "homepage": "https://github.com/ramiisaac/coda_filtered-table-sync#readme",
+  "bugs": {
+    "url": "https://github.com/ramiisaac/coda_filtered-table-sync/issues"
+  },
+  "keywords": [
+    "coda",
+    "sync-table",
+    "filtered-columns",
+    "table-sync"
+  ],
   "type": "commonjs",
   "main": "pack.ts",
   "scripts": {
-    "test": "npx coda validate pack.ts",
-    "lint": "eslint pack.ts",
-    "lint:fix": "eslint pack.ts --fix",
-    "format": "prettier --write '*.{ts,tsx,js,jsx,json,md}'"
+    "build": "npx coda build pack.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "mocha",
+    "validate": "coda validate pack.ts",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "upload": "coda upload pack.ts"
+  },
+  "engines": {
+    "node": ">=22.0.0"
   },
   "dependencies": {
-    "@codahq/packs-sdk": "^1.9.9"
+    "@codahq/packs-sdk": "^1.13.2"
   },
   "devDependencies": {
     "@eslint/js": "^9.33.0",
     "@types/chai": "^4.3.16",
-    "@types/content-disposition": "^0.5.8",
-    "@types/jsrsasign": "^10.5.15",
-    "@types/luxon": "^3.4.2",
-    "@types/mime-types": "^2.1.4",
     "@types/mocha": "^10.0.10",
     "@types/node": "^22.13.4",
     "@types/sinon": "^17.0.3",
@@ -29,17 +47,17 @@
     "@typescript-eslint/parser": "^8.24.0",
     "chai": "^4.5.0",
     "eslint": "^9.20.1",
-    "eslint-plugin-ban": "^2.0.0",
-    "eslint-plugin-filenames": "^1.3.2",
-    "eslint-plugin-local": "^6.0.0",
-    "eslint-plugin-prefer-let": "^4.0.0",
-    "eslint-plugin-prettier": "^5.2.3",
-    "json-schema": "^0.4.0",
     "mocha": "^11.1.0",
     "prettier": "^3.5.1",
     "sinon": "^19.0.2",
     "ts-node": "^10.9.2",
-    "typescript": "^5.7.3"
+    "tsx": "^4.21.0",
+    "typescript": "^5.9.3"
+  },
+  "prettier": {
+    "trailingComma": "all",
+    "semi": true,
+    "singleQuote": true
   },
   "packageManager": "pnpm@9.12.3"
 }
