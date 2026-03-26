@@ -21,19 +21,17 @@
   "type": "commonjs",
   "main": "pack.ts",
   "scripts": {
-    "build": "npx coda build pack.ts",
+    "build": "coda build pack.ts",
     "typecheck": "tsc --noEmit",
-    "test": "mocha",
-    "validate": "coda validate pack.ts",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "upload": "coda upload pack.ts",
+    "test": "mocha",
     "coda:build": "coda build pack.ts",
+    "coda:validate": "coda validate pack.ts",
     "coda:upload": "coda upload pack.ts",
-    "coda:release": "coda release pack.ts",
-    "coda:validate": "coda validate pack.ts"
+    "coda:release": "coda release pack.ts"
   },
   "engines": {
     "node": ">=22.0.0"
