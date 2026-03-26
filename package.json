@@ -29,7 +29,11 @@
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "upload": "coda upload pack.ts"
+    "upload": "coda upload pack.ts",
+    "coda:build": "coda build pack.ts",
+    "coda:upload": "coda upload pack.ts",
+    "coda:release": "coda release pack.ts",
+    "coda:validate": "coda validate pack.ts"
   },
   "engines": {
     "node": ">=22.0.0"
