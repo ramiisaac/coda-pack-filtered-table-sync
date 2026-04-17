@@ -1,177 +1,386 @@
 import * as coda from '@codahq/packs-sdk';
+
 export const pack = coda.newPack();
 
-// Set up user authentication for the Coda API.
-// (For example, using a Header Bearer Token; adjust as needed.)
+const CodaApiBaseUrl = 'https://coda.io/apis/v1';
+const DynamicUrlPrefix = 'coda-filtered://table';
+
+type FilterConfig = {
+  docId: string;
+  tableId: string;
+  prefix: string;
+};
+
+type CodaColumn = {
+  id: string;
+  name: string;
+};
+
+type CodaRow = {
+  id: string;
+  values?: Record<string, unknown>;
+};
+
 pack.setUserAuthentication({
   type: coda.AuthenticationType.HeaderBearerToken,
-  instructionsUrl: 'https://coda.io',
+  instructionsUrl: 'https://coda.io/developers/apis/v1',
 });
 
-// Allow network requests to Coda's API.
 pack.addNetworkDomain('coda.io');
 
-// This dynamic sync table will let the user supply (via the sync table’s settings)
-// the doc ID, table ID, and the column prefix. It will then fetch the source table’s
-// metadata/rows via the Coda API and return a new set of rows that include only
-// the columns whose names start with the given prefix.
+function encodeFilterConfig(config: FilterConfig): string {
+  return coda.withQueryParams(DynamicUrlPrefix, config);
+}
+
+function parseFilterConfig(value?: string): FilterConfig {
+  if (!value) {
+    throw new coda.UserVisibleError(
+      'Select a source table by searching for "docId/tableId/prefix".',
+    );
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    throw new coda.UserVisibleError(
+      'Invalid source selection. Search for "docId/tableId/prefix" and pick the generated option.',
+    );
+  }
+
+  if (parsed.protocol !== 'coda-filtered:' || parsed.hostname !== 'table') {
+    throw new coda.UserVisibleError(
+      'Invalid source selection. Search for "docId/tableId/prefix" and pick the generated option.',
+    );
+  }
+
+  const docId = parsed.searchParams.get('docId') || '';
+  const tableId = parsed.searchParams.get('tableId') || '';
+  const prefix = parsed.searchParams.get('prefix') || '';
+
+  if (!docId || !tableId || !prefix) {
+    throw new coda.UserVisibleError(
+      'The selected source is incomplete. Provide docId, tableId, and prefix.',
+    );
+  }
+
+  return { docId, tableId, prefix };
+}
+
+function parseSearchInput(search?: string): FilterConfig | undefined {
+  const input = (search || '').trim();
+  if (!input) {
+    return undefined;
+  }
+
+  try {
+    const parsed = JSON.parse(input) as Partial<FilterConfig>;
+    if (parsed.docId && parsed.tableId && parsed.prefix) {
+      return {
+        docId: parsed.docId.trim(),
+        tableId: parsed.tableId.trim(),
+        prefix: parsed.prefix,
+      };
+    }
+  } catch {
+    // Fall through to delimiter-based parsing.
+  }
+
+  const slashParts = input.split('/');
+  if (slashParts.length >= 3) {
+    const [docId, tableId, ...prefixParts] = slashParts;
+    const prefix = prefixParts.join('/').trim();
+    if (docId.trim() && tableId.trim() && prefix) {
+      return {
+        docId: docId.trim(),
+        tableId: tableId.trim(),
+        prefix,
+      };
+    }
+  }
+
+  const pipeParts = input.split('|');
+  if (pipeParts.length >= 3) {
+    const [docId, tableId, ...prefixParts] = pipeParts;
+    const prefix = prefixParts.join('|').trim();
+    if (docId.trim() && tableId.trim() && prefix) {
+      return {
+        docId: docId.trim(),
+        tableId: tableId.trim(),
+        prefix,
+      };
+    }
+  }
+
+  const sourceWithPrefix = input.match(/^(https?:\/\/\S+)\s*\|\s*(.+)$/);
+  if (sourceWithPrefix) {
+    const [, sourceUrl, prefix] = sourceWithPrefix;
+    const parsedFromUrl = parseTableUrl(sourceUrl.trim());
+    if (parsedFromUrl && prefix.trim()) {
+      return {
+        ...parsedFromUrl,
+        prefix: prefix,
+      };
+    }
+  }
+
+  return undefined;
+}
+
+function parseTableUrl(url: string): Omit<FilterConfig, 'prefix'> | undefined {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return undefined;
+  }
+
+  const apiMatch = parsed.pathname.match(
+    /^\/apis\/v1\/docs\/([^/]+)\/tables\/([^/?#]+)/,
+  );
+  if (apiMatch) {
+    return {
+      docId: decodeURIComponent(apiMatch[1]),
+      tableId: decodeURIComponent(apiMatch[2]),
+    };
+  }
+
+  const hashTableIdMatch = parsed.hash.match(/table-([A-Za-z0-9_-]+)/);
+  const pathnameDocIdMatch = parsed.pathname.match(/^\/d\/([^/]+)/);
+  if (hashTableIdMatch && pathnameDocIdMatch) {
+    return {
+      docId: decodeURIComponent(pathnameDocIdMatch[1]),
+      tableId: `table-${hashTableIdMatch[1]}`,
+    };
+  }
+
+  return undefined;
+}
+
+function getTableMetadataUrl(config: FilterConfig): string {
+  return `${CodaApiBaseUrl}/docs/${config.docId}/tables/${config.tableId}`;
+}
+
+function getColumnsUrl(config: FilterConfig, pageToken?: string): string {
+  return coda.withQueryParams(
+    `${CodaApiBaseUrl}/docs/${config.docId}/tables/${config.tableId}/columns`,
+    pageToken ? { pageToken } : {},
+  );
+}
+
+function getRowsUrl(config: FilterConfig, pageToken?: string): string {
+  return coda.withQueryParams(
+    `${CodaApiBaseUrl}/docs/${config.docId}/tables/${config.tableId}/rows`,
+    {
+      useColumnNames: 'false',
+      valueFormat: 'simple',
+      pageToken,
+    },
+  );
+}
+
+async function fetchAllColumns(
+  context: coda.ExecutionContext,
+  config: FilterConfig,
+): Promise<CodaColumn[]> {
+  const columns: CodaColumn[] = [];
+  let nextPageToken: string | undefined;
+
+  try {
+    do {
+      const response = await context.fetcher.fetch({
+        method: 'GET',
+        url: getColumnsUrl(config, nextPageToken),
+        cacheTtlSecs: 0,
+      });
+
+      const body = response.body as {
+        items?: CodaColumn[];
+        nextPageToken?: string;
+      };
+
+      columns.push(...(body.items || []));
+      nextPageToken = body.nextPageToken;
+    } while (nextPageToken);
+  } catch (error) {
+    if (coda.StatusCodeError.isStatusCodeError(error)) {
+      throw new coda.UserVisibleError(
+        `Could not fetch columns for table "${config.tableId}" in doc "${config.docId}". ` +
+          'Please check that the document ID and table ID are correct and that you have access.',
+      );
+    }
+    throw error;
+  }
+
+  return columns;
+}
+
+async function fetchTableName(
+  context: coda.ExecutionContext,
+  config: FilterConfig,
+): Promise<string> {
+  try {
+    const response = await context.fetcher.fetch({
+      method: 'GET',
+      url: getTableMetadataUrl(config),
+      cacheTtlSecs: 0,
+    });
+
+    const body = response.body as { name?: string };
+    return body.name || config.tableId;
+  } catch (error) {
+    if (coda.StatusCodeError.isStatusCodeError(error)) {
+      throw new coda.UserVisibleError(
+        `Could not find table "${config.tableId}" in doc "${config.docId}". ` +
+          'Please check that the document ID and table ID are correct and that you have access.',
+      );
+    }
+    throw error;
+  }
+}
+
+function getFilteredColumns(
+  columns: CodaColumn[],
+  prefix: string,
+): CodaColumn[] {
+  return columns.filter((column) => column.name.startsWith(prefix));
+}
+
+function makeColumnLabel(column: CodaColumn, prefix: string): string {
+  const trimmed = column.name.slice(prefix.length).trim();
+  return trimmed || column.name;
+}
+
+function buildSchema(columns: CodaColumn[], prefix: string) {
+  const filteredColumns = getFilteredColumns(columns, prefix);
+  if (!filteredColumns.length) {
+    throw new coda.UserVisibleError(
+      `No columns start with prefix "${prefix}" in the selected table.`,
+    );
+  }
+
+  const properties: coda.ObjectSchemaProperties = {
+    rowId: {
+      type: coda.ValueType.String,
+      required: true,
+      description: 'The source Coda row ID.',
+    },
+  };
+
+  for (const column of filteredColumns) {
+    properties[column.id] = {
+      type: coda.ValueType.String,
+      displayName: makeColumnLabel(column, prefix),
+      description: column.name,
+    };
+  }
+
+  const firstFilteredColumn = filteredColumns[0]?.id;
+
+  return coda.makeObjectSchema({
+    properties,
+    idProperty: 'rowId',
+    displayProperty: firstFilteredColumn || 'rowId',
+    featuredProperties: firstFilteredColumn ? [firstFilteredColumn] : ['rowId'],
+  });
+}
+
 pack.addDynamicSyncTable({
   name: 'FilteredTableSync',
   description:
     'Syncs rows from a selected Coda table showing only columns with a given prefix.',
   identityName: 'FilteredRow',
 
-  // listDynamicUrls is used to present the available “dataset” to the user.
-  // In our case, once the user has provided a doc ID, table ID, and prefix,
-  // we pack those values into a JSON string.
-  listDynamicUrls: async function (_context) {
-    // Dynamic URL configuration is set via the sync formula parameters,
-    // so there are no datasets to enumerate ahead of time.
+  listDynamicUrls: async function () {
     return [];
   },
 
-  getName: async function (_context) {
-    return 'Filtered Data';
+  searchDynamicUrls: async function (_context, search) {
+    const config = parseSearchInput(search);
+    if (!config) {
+      return [];
+    }
+
+    return [
+      {
+        display: `${config.docId} / ${config.tableId} / ${config.prefix}`,
+        value: encodeFilterConfig(config),
+      },
+    ];
   },
 
-  getDisplayUrl: async function (_context) {
-    return 'Filtered Data';
+  getName: async function (context) {
+    const config = parseFilterConfig(context.sync.dynamicUrl);
+    const tableName = await fetchTableName(context, config);
+    return `${tableName} (${config.prefix})`;
   },
 
-  // getSchema builds a row schema that only includes the columns whose names start
-  // with the given prefix. It uses the Coda API (with your authenticated token)
-  // to fetch table metadata.
+  getDisplayUrl: async function (context) {
+    const config = parseFilterConfig(context.sync.dynamicUrl);
+    return getTableMetadataUrl(config);
+  },
+
   getSchema: async function (context) {
-    let config: { docId: string; tableId: string; prefix: string };
-    try {
-      config = JSON.parse(context.sync.dynamicUrl!);
-    } catch {
-      throw new coda.UserVisibleError(
-        'Invalid configuration. Please reconfigure.',
-      );
-    }
-    const { docId, tableId, prefix } = config;
-    const tableUrl = `https://coda.io/apis/v1beta1/docs/${docId}/tables/${tableId}`;
-    const tableResp = await context.fetcher.fetch({
-      method: 'GET',
-      url: tableUrl,
-      headers: { Authorization: `Bearer ${context.authenticationName}` },
-    });
-    const tableInfo = tableResp.body as {
-      columns?: Array<{ id: string; name: string }>;
-    };
-    const filteredColumns = (tableInfo.columns ?? []).filter((col) =>
-      col.name.startsWith(prefix),
-    );
-    if (filteredColumns.length === 0) {
-      throw new coda.UserVisibleError(
-        `No columns start with prefix "${prefix}" in the selected table.`,
-      );
-    }
-    // Build a simple schema where each filtered column is treated as a string.
-    const properties: coda.ObjectSchemaProperties = {};
-    filteredColumns.forEach((col) => {
-      // Remove the prefix from the displayed name.
-      let displayName = col.name.substring(prefix.length).trim();
-      if (!displayName) {
-        displayName = col.name;
-      }
-      properties[col.id] = {
-        type: coda.ValueType.String,
-        description: displayName,
-      };
-    });
-    const displayProperty = Object.keys(properties)[0];
-    if (!displayProperty) {
-      throw new coda.UserVisibleError(
-        'No display column could be derived from the filtered columns.',
-      );
-    }
-    return coda.makeObjectSchema({
-      properties: properties,
-      displayProperty,
-    });
+    const config = parseFilterConfig(context.sync.dynamicUrl);
+    const columns = await fetchAllColumns(context, config);
+    return buildSchema(columns, config.prefix);
   },
 
-  // The sync table formula itself uses three parameters:
-  // • docId: the ID of the Coda document containing the original table.
-  // • tableId: the ID of that table.
-  // • prefix: the text prefix to filter the columns (e.g., "FBM ").
-  // It then saves these into context.sync.dynamicUrl and fetches both the table’s rows
-  // and metadata, returning only the rows with the filtered columns.
   formula: {
     name: 'SyncFilteredData',
     description: 'Sync rows from the selected Coda table filtering by prefix',
-    examples: [
-      {
-        params: ['doc_abc123', 'grid-my-table', 'FBM '],
-        result: [{ 'c-tuVxYz': 'Value 1', 'c-aBcDeF': 'Value 2' }],
-      },
-      {
-        params: ['doc_abc123', 'grid-my-table', 'Sales '],
-        result: [{ 'c-salesRegion': 'West', 'c-salesRep': 'Taylor' }],
-      },
-    ],
-    parameters: [
-      coda.makeParameter({
-        type: coda.ParameterType.String,
-        name: 'docId',
-        description: 'The ID of the Coda doc containing the source table',
-      }),
-      coda.makeParameter({
-        type: coda.ParameterType.String,
-        name: 'tableId',
-        description: 'The ID of the source table',
-      }),
-      coda.makeParameter({
-        type: coda.ParameterType.String,
-        name: 'prefix',
-        description: "The column prefix to filter by (e.g., 'FBM ')",
-      }),
-    ],
-    // In this example, we assume the cell values are strings.
-    execute: async function ([docId, tableId, prefix], context): Promise<any> {
-      // Save the configuration for subsequent sync calls.
-      context.sync.dynamicUrl = JSON.stringify({ docId, tableId, prefix });
+    parameters: [],
+    execute: async function (_params, context) {
+      const config = parseFilterConfig(context.sync.dynamicUrl);
+      const columns = await fetchAllColumns(context, config);
+      const filteredColumns = getFilteredColumns(columns, config.prefix);
 
-      // Fetch the rows from the source table.
-      const rowsUrl = `https://coda.io/apis/v1beta1/docs/${docId}/tables/${tableId}/rows?useColumnNames=false`;
+      if (!filteredColumns.length) {
+        throw new coda.UserVisibleError(
+          `No columns start with prefix "${config.prefix}" in the selected table.`,
+        );
+      }
+
       const response = await context.fetcher.fetch({
         method: 'GET',
-        url: rowsUrl,
-        headers: { Authorization: `Bearer ${context.authenticationName}` },
+        url: getRowsUrl(
+          config,
+          context.sync.continuation?.nextPageToken as string | undefined,
+        ),
+        cacheTtlSecs: 0,
       });
-      const rows =
-        (
-          response.body as {
-            items?: Array<{ values?: Record<string, unknown> }>;
-          }
-        ).items ?? [];
 
-      // Fetch the table metadata so we can know which columns to include.
-      const tableUrl = `https://coda.io/apis/v1beta1/docs/${docId}/tables/${tableId}`;
-      const tableResponse = await context.fetcher.fetch({
-        method: 'GET',
-        url: tableUrl,
-        headers: { Authorization: `Bearer ${context.authenticationName}` },
-      });
-      const tableInfo = tableResponse.body as {
-        columns?: Array<{ id: string; name: string }>;
+      const body = response.body as {
+        items?: CodaRow[];
+        nextPageToken?: string;
       };
-      const filteredColumns = (tableInfo.columns ?? []).filter((col) =>
-        col.name.startsWith(prefix),
-      );
 
-      // Process each row so that only the values from the filtered columns are returned.
-      const result = rows.map((row) => {
-        const rowValues = row.values ?? {};
-        const newRow: Record<string, unknown> = {};
-        filteredColumns.forEach((col) => {
-          newRow[col.id] = rowValues[col.id] ?? null;
-        });
-        return newRow;
+      // Map each API row to a schema-shaped row. The dynamic schema defines
+      // every filtered column as an optional string property, so missing or
+      // null source values are emitted as `undefined` (the schema's "absent"
+      // representation) rather than `null`, which the SDK's
+      // ObjectSchemaDefinitionType does not accept.
+      const result = (body.items || []).map((row) => {
+        const values = row.values || {};
+        const mappedRow: Record<string, string | undefined> = {
+          rowId: row.id,
+        };
+
+        for (const column of filteredColumns) {
+          const value = values[column.id];
+          mappedRow[column.id] =
+            value === undefined || value === null ? undefined : String(value);
+        }
+
+        return mappedRow;
       });
-      return { result };
+
+      return {
+        result,
+        continuation: body.nextPageToken
+          ? { nextPageToken: body.nextPageToken }
+          : undefined,
+      };
     },
   },
 });

@@ -5,7 +5,7 @@ Filtered Table Sync is a Coda pack for syncing rows from an existing Coda table 
 ## Overview
 
 * Purpose: Create a dynamic sync table that mirrors a source Coda table with prefix-based column filtering.
-* Inputs: Source doc ID, source table ID, and a column name prefix.
+* Inputs: A selected source definition encoded as `docId/tableId/prefix`, `docId|tableId|prefix`, JSON, or a Coda table URL plus prefix.
 * Outputs: Rows containing only the source columns that match the prefix.
 * Audience: Coda users who need derived sync tables without exposing every source column.
 
@@ -20,7 +20,12 @@ Filtered Table Sync is a Coda pack for syncing rows from an existing Coda table 
 
 1. Install the pack in a Coda doc.
 2. Connect a Coda API bearer token.
-3. Add the `FilteredTableSync` dynamic sync table and provide the source doc ID, table ID, and prefix.
+3. Add the `FilteredTableSync` dynamic sync table.
+4. In the source picker search box, enter one of:
+   - `docId/tableId/prefix`
+   - `docId|tableId|prefix`
+   - `https://coda.io/apis/v1/docs/docId/tables/tableId|prefix`
+5. Select the generated source.
 
 ## Authentication
 
@@ -47,8 +52,9 @@ This pack authenticates to the Coda API with a bearer token.
 ### Sync only prefixed business columns
 
 1. Add the `FilteredTableSync` table.
-2. Enter the source doc ID, table ID, and a prefix such as `FBM `.
-3. Review the synced rows containing only columns whose names start with that prefix.
+2. In the source picker, search for `doc_abc123/grid-my-table/FBM `.
+3. Select the generated source.
+4. Review the synced rows containing only columns whose names start with that prefix.
 
 ## Limitations
 
@@ -75,6 +81,10 @@ This pack authenticates to the Coda API with a bearer token.
 
 * Source: https://github.com/ramiisaac/coda_filtered-table-sync
 * Issue tracking: https://github.com/ramiisaac/coda_filtered-table-sync/issues
+
+## License
+
+[MIT](LICENSE). Copyright (c) 2026 Rami Isaac.
 
 ## Author
 

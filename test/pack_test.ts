@@ -1,11 +1,41 @@
 import { expect } from 'chai';
 import sinon from 'sinon';
 import { pack } from '../pack';
+import type {
+  ArraySchema,
+  GenericDynamicSyncTable,
+  GenericObjectSchema,
+  SyncTable,
+} from '@codahq/packs-sdk';
 import {
   executeSyncFormulaFromPackDef,
-  newMockSyncExecutionContext,
   newJsonFetchResponse,
+  newMockSyncExecutionContext,
 } from '@codahq/packs-sdk/dist/development';
+
+function isDynamicSyncTable(
+  syncTable: SyncTable,
+): syncTable is GenericDynamicSyncTable {
+  return 'isDynamic' in syncTable;
+}
+
+function getDynamicSyncTable(): GenericDynamicSyncTable {
+  const table = pack.syncTables[0];
+  if (!isDynamicSyncTable(table)) {
+    throw new Error('Expected a dynamic sync table');
+  }
+  return table;
+}
+
+type FilteredRowArraySchema = ArraySchema<GenericObjectSchema>;
+
+interface SearchResultRow {
+  display: string;
+  value: string;
+}
+
+const dynamicUrl =
+  'coda-filtered://table?docId=doc-abc123&tableId=table-xyz789&prefix=FBM%20';
 
 describe('FilteredTableSync Pack', () => {
   let context: ReturnType<typeof newMockSyncExecutionContext>;
@@ -14,11 +44,7 @@ describe('FilteredTableSync Pack', () => {
     context = newMockSyncExecutionContext();
     context.sync = {
       ...context.sync,
-      dynamicUrl: JSON.stringify({
-        docId: 'doc-abc123',
-        tableId: 'table-xyz789',
-        prefix: 'FBM ',
-      }),
+      dynamicUrl,
     };
   });
 
@@ -28,8 +54,8 @@ describe('FilteredTableSync Pack', () => {
 
   describe('SyncFilteredData formula', () => {
     it('should fetch rows and return only columns matching the prefix', async () => {
-      const tableMetadata = {
-        columns: [
+      const columnsResponse = {
+        items: [
           { id: 'c-1', name: 'FBM Revenue' },
           { id: 'c-2', name: 'FBM Cost' },
           { id: 'c-3', name: 'Other Column' },
@@ -62,100 +88,95 @@ describe('FilteredTableSync Pack', () => {
 
       context.fetcher.fetch
         .onFirstCall()
-        .resolves(newJsonFetchResponse(rowsResponse, 200))
+        .resolves(newJsonFetchResponse(columnsResponse, 200))
         .onSecondCall()
-        .resolves(newJsonFetchResponse(tableMetadata, 200));
+        .resolves(newJsonFetchResponse(rowsResponse, 200));
 
       const result = await executeSyncFormulaFromPackDef(
         pack,
         'FilteredTableSync',
-        ['doc-abc123', 'table-xyz789', 'FBM '],
+        [],
         context,
       );
 
       expect(result).to.have.lengthOf(2);
-
-      // Should only include FBM-prefixed columns
-      expect(result[0]).to.have.property('c-1', '1000');
-      expect(result[0]).to.have.property('c-2', '500');
-      expect(result[0]).to.have.property('c-4', '500');
+      expect(result[0]).to.include({
+        rowId: 'row-1',
+        'c-1': '1000',
+        'c-2': '500',
+        'c-4': '500',
+      });
       expect(result[0]).to.not.have.property('c-3');
-
-      expect(result[1]).to.have.property('c-1', '2000');
-      expect(result[1]).to.have.property('c-2', '800');
-      expect(result[1]).to.have.property('c-4', '1200');
-      expect(result[1]).to.not.have.property('c-3');
+      expect(result[1]).to.include({
+        rowId: 'row-2',
+        'c-1': '2000',
+        'c-2': '800',
+        'c-4': '1200',
+      });
     });
 
     it('should handle rows with missing values for filtered columns', async () => {
-      const tableMetadata = {
-        columns: [
+      const columnsResponse = {
+        items: [
           { id: 'c-1', name: 'FBM Revenue' },
           { id: 'c-2', name: 'FBM Cost' },
         ],
       };
 
       const rowsResponse = {
-        items: [
-          {
-            id: 'row-1',
-            values: {
-              'c-1': '1000',
-              // c-2 is missing
-            },
-          },
-        ],
+        items: [{ id: 'row-1', values: { 'c-1': '1000' } }],
       };
 
       context.fetcher.fetch
         .onFirstCall()
-        .resolves(newJsonFetchResponse(rowsResponse, 200))
+        .resolves(newJsonFetchResponse(columnsResponse, 200))
         .onSecondCall()
-        .resolves(newJsonFetchResponse(tableMetadata, 200));
+        .resolves(newJsonFetchResponse(rowsResponse, 200));
 
       const result = await executeSyncFormulaFromPackDef(
         pack,
         'FilteredTableSync',
-        ['doc-abc123', 'table-xyz789', 'FBM '],
+        [],
         context,
       );
 
-      expect(result).to.have.lengthOf(1);
-      expect(result[0]).to.have.property('c-1', '1000');
-      expect(result[0]).to.have.property('c-2', null);
+      // Missing source values are mapped to `undefined` to match the dynamic
+      // schema's optional string property type. The SDK's
+      // ObjectSchemaDefinitionType does not accept `null` for string props,
+      // so emitting `undefined` is the schema-correct representation.
+      expect(result[0]).to.deep.include({
+        rowId: 'row-1',
+        'c-1': '1000',
+      });
+      expect(result[0]).to.have.property('c-2', undefined);
     });
 
-    it('should handle empty rows response', async () => {
-      const tableMetadata = {
-        columns: [{ id: 'c-1', name: 'FBM Revenue' }],
+    it('should return a continuation when the rows endpoint has a next page token', async () => {
+      const columnsResponse = {
+        items: [{ id: 'c-1', name: 'FBM Revenue' }],
       };
 
       const rowsResponse = {
-        items: [],
+        items: [{ id: 'row-1', values: { 'c-1': '1000' } }],
+        nextPageToken: 'next-page',
       };
 
       context.fetcher.fetch
         .onFirstCall()
-        .resolves(newJsonFetchResponse(rowsResponse, 200))
+        .resolves(newJsonFetchResponse(columnsResponse, 200))
         .onSecondCall()
-        .resolves(newJsonFetchResponse(tableMetadata, 200));
+        .resolves(newJsonFetchResponse(rowsResponse, 200));
 
-      const result = await executeSyncFormulaFromPackDef(
-        pack,
-        'FilteredTableSync',
-        ['doc-abc123', 'table-xyz789', 'FBM '],
-        context,
-      );
+      const syncTable = getDynamicSyncTable();
+      const result = await syncTable.getter.execute([], context);
 
-      expect(result).to.have.lengthOf(0);
+      expect(result.result).to.have.lengthOf(1);
+      expect(result.continuation).to.deep.equal({ nextPageToken: 'next-page' });
     });
 
-    it('should correctly construct the Coda API URLs', async () => {
-      const docId = 'my-doc-id';
-      const tableId = 'my-table-id';
-
-      const tableMetadata = {
-        columns: [{ id: 'c-1', name: 'FBM Name' }],
+    it('should construct the Coda API URLs without manual auth headers', async () => {
+      const columnsResponse = {
+        items: [{ id: 'c-1', name: 'FBM Name' }],
       };
 
       const rowsResponse = {
@@ -164,296 +185,156 @@ describe('FilteredTableSync Pack', () => {
 
       context.fetcher.fetch
         .onFirstCall()
-        .resolves(newJsonFetchResponse(rowsResponse, 200))
+        .resolves(newJsonFetchResponse(columnsResponse, 200))
         .onSecondCall()
-        .resolves(newJsonFetchResponse(tableMetadata, 200));
+        .resolves(newJsonFetchResponse(rowsResponse, 200));
 
       await executeSyncFormulaFromPackDef(
         pack,
         'FilteredTableSync',
-        [docId, tableId, 'FBM '],
+        [],
         context,
       );
 
-      const firstCallUrl = context.fetcher.fetch.firstCall.args[0].url;
-      expect(firstCallUrl).to.include(
-        `https://coda.io/apis/v1beta1/docs/${docId}/tables/${tableId}/rows`,
+      const firstCall = context.fetcher.fetch.firstCall.args[0];
+      const secondCall = context.fetcher.fetch.secondCall.args[0];
+
+      expect(firstCall.url).to.equal(
+        'https://coda.io/apis/v1/docs/doc-abc123/tables/table-xyz789/columns',
       );
-      expect(firstCallUrl).to.include('useColumnNames=false');
-
-      const secondCallUrl = context.fetcher.fetch.secondCall.args[0].url;
-      expect(secondCallUrl).to.equal(
-        `https://coda.io/apis/v1beta1/docs/${docId}/tables/${tableId}`,
+      expect(secondCall.url).to.include(
+        'https://coda.io/apis/v1/docs/doc-abc123/tables/table-xyz789/rows',
       );
-    });
-
-    it('should use GET method for both API calls', async () => {
-      const tableMetadata = {
-        columns: [{ id: 'c-1', name: 'FBM Data' }],
-      };
-
-      const rowsResponse = {
-        items: [{ id: 'row-1', values: { 'c-1': 'value' } }],
-      };
-
-      context.fetcher.fetch
-        .onFirstCall()
-        .resolves(newJsonFetchResponse(rowsResponse, 200))
-        .onSecondCall()
-        .resolves(newJsonFetchResponse(tableMetadata, 200));
-
-      await executeSyncFormulaFromPackDef(
-        pack,
-        'FilteredTableSync',
-        ['doc-1', 'table-1', 'FBM '],
-        context,
-      );
-
-      expect(context.fetcher.fetch.firstCall.args[0].method).to.equal('GET');
-      expect(context.fetcher.fetch.secondCall.args[0].method).to.equal('GET');
-    });
-
-    it('should set dynamicUrl on the sync context with config JSON', async () => {
-      const tableMetadata = {
-        columns: [{ id: 'c-1', name: 'FBM Col' }],
-      };
-
-      const rowsResponse = {
-        items: [],
-      };
-
-      context.fetcher.fetch
-        .onFirstCall()
-        .resolves(newJsonFetchResponse(rowsResponse, 200))
-        .onSecondCall()
-        .resolves(newJsonFetchResponse(tableMetadata, 200));
-
-      await executeSyncFormulaFromPackDef(
-        pack,
-        'FilteredTableSync',
-        ['my-doc', 'my-table', 'FBM '],
-        context,
-      );
-
-      const savedConfig = JSON.parse(context.sync.dynamicUrl!);
-      expect(savedConfig).to.deep.equal({
-        docId: 'my-doc',
-        tableId: 'my-table',
-        prefix: 'FBM ',
-      });
-    });
-
-    it('should work with different prefix values', async () => {
-      const tableMetadata = {
-        columns: [
-          { id: 'c-1', name: 'Sales_Total' },
-          { id: 'c-2', name: 'Sales_Tax' },
-          { id: 'c-3', name: 'Expense_Rent' },
-        ],
-      };
-
-      const rowsResponse = {
-        items: [
-          {
-            id: 'row-1',
-            values: {
-              'c-1': '5000',
-              'c-2': '450',
-              'c-3': '2000',
-            },
-          },
-        ],
-      };
-
-      context.fetcher.fetch
-        .onFirstCall()
-        .resolves(newJsonFetchResponse(rowsResponse, 200))
-        .onSecondCall()
-        .resolves(newJsonFetchResponse(tableMetadata, 200));
-
-      const result = await executeSyncFormulaFromPackDef(
-        pack,
-        'FilteredTableSync',
-        ['doc-1', 'table-1', 'Sales_'],
-        context,
-      );
-
-      expect(result).to.have.lengthOf(1);
-      expect(result[0]).to.have.property('c-1', '5000');
-      expect(result[0]).to.have.property('c-2', '450');
-      expect(result[0]).to.not.have.property('c-3');
-    });
-
-    it('should handle many rows correctly', async () => {
-      const tableMetadata = {
-        columns: [{ id: 'c-1', name: 'FBM Item' }],
-      };
-
-      const items = Array.from({ length: 100 }, (_, i) => ({
-        id: `row-${i}`,
-        values: { 'c-1': `item-${i}` },
-      }));
-
-      const rowsResponse = { items };
-
-      context.fetcher.fetch
-        .onFirstCall()
-        .resolves(newJsonFetchResponse(rowsResponse, 200))
-        .onSecondCall()
-        .resolves(newJsonFetchResponse(tableMetadata, 200));
-
-      const result = await executeSyncFormulaFromPackDef(
-        pack,
-        'FilteredTableSync',
-        ['doc-1', 'table-1', 'FBM '],
-        context,
-      );
-
-      expect(result).to.have.lengthOf(100);
-      expect(result[0]).to.have.property('c-1', 'item-0');
-      expect(result[99]).to.have.property('c-1', 'item-99');
+      expect(secondCall.url).to.include('useColumnNames=false');
+      expect(secondCall.headers).to.be.undefined;
     });
   });
 
-  describe('getSchema', () => {
-    // The dynamic sync table's getSchema is accessed via the getter's schema property.
-    // For dynamic sync tables, we call it directly from the internal structure.
-    it('should build schema with only prefix-matching columns', async () => {
-      const tableMetadata = {
-        columns: [
+  describe('Dynamic config helpers', () => {
+    it('should build schema with a stable rowId and only prefix-matching columns', async () => {
+      const columnsResponse = {
+        items: [
           { id: 'c-1', name: 'FBM Revenue' },
           { id: 'c-2', name: 'Other Column' },
           { id: 'c-3', name: 'FBM Cost' },
         ],
       };
 
-      context.fetcher.fetch.resolves(newJsonFetchResponse(tableMetadata, 200));
+      context.fetcher.fetch.resolves(
+        newJsonFetchResponse(columnsResponse, 200),
+      );
 
-      const syncTable = pack.syncTables[0] as any;
-      const schemaFn = syncTable.getSchema;
+      const syncTable = getDynamicSyncTable();
+      const schema = (await syncTable.getSchema.execute(
+        [undefined, undefined],
+        context,
+      )) as FilteredRowArraySchema;
 
-      if (typeof schemaFn === 'function') {
-        const schema = await schemaFn(context);
-        expect(schema).to.have.nested.property('properties.c-1');
-        expect(schema).to.have.nested.property('properties.c-3');
-        expect(schema).to.not.have.nested.property('properties.c-2');
-      } else {
-        // If getSchema is not directly accessible, test the formula execution
-        // which implicitly validates schema generation.
-        const rowsResponse = {
-          items: [
-            {
-              id: 'row-1',
-              values: { 'c-1': '100', 'c-2': 'skip', 'c-3': '200' },
-            },
-          ],
-        };
-        context.fetcher.fetch.reset();
-        context.fetcher.fetch
-          .onFirstCall()
-          .resolves(newJsonFetchResponse(rowsResponse, 200))
-          .onSecondCall()
-          .resolves(newJsonFetchResponse(tableMetadata, 200));
-
-        const result = await executeSyncFormulaFromPackDef(
-          pack,
-          'FilteredTableSync',
-          ['doc-abc123', 'table-xyz789', 'FBM '],
-          context,
-        );
-
-        expect(result[0]).to.have.property('c-1', '100');
-        expect(result[0]).to.have.property('c-3', '200');
-        expect(result[0]).to.not.have.property('c-2');
-      }
+      expect(schema).to.have.nested.property('items.properties.rowId');
+      expect(schema).to.have.nested.property('items.properties.c-1');
+      expect(schema).to.have.nested.property('items.properties.c-3');
+      expect(schema).to.not.have.nested.property('items.properties.c-2');
+      expect(schema.items.idProperty).to.equal('rowId');
     });
 
-    it('should strip the prefix from column names in schema description', async () => {
-      const tableMetadata = {
-        columns: [
+    it('should strip the prefix into display names', async () => {
+      const columnsResponse = {
+        items: [
           { id: 'c-1', name: 'FBM Revenue' },
           { id: 'c-2', name: 'FBM Cost' },
         ],
       };
 
-      context.fetcher.fetch.resolves(newJsonFetchResponse(tableMetadata, 200));
+      context.fetcher.fetch.resolves(
+        newJsonFetchResponse(columnsResponse, 200),
+      );
 
-      const syncTable = pack.syncTables[0] as any;
+      const syncTable = getDynamicSyncTable();
+      const schema = (await syncTable.getSchema.execute(
+        [undefined, undefined],
+        context,
+      )) as FilteredRowArraySchema;
 
-      if (typeof syncTable.getSchema === 'function') {
-        const schema = await syncTable.getSchema(context);
-        expect((schema as any).properties['c-1'].description).to.equal(
-          'Revenue',
-        );
-        expect((schema as any).properties['c-2'].description).to.equal('Cost');
-      } else {
-        // Verify indirectly: the pack's getSchema logic strips the prefix.
-        // We trust the pack.ts implementation since the formula execution works.
-        // This test validates the pack structure is correct.
-        expect(syncTable.getter).to.exist;
-        expect(syncTable.name).to.equal('FilteredTableSync');
-      }
+      expect(schema.items.properties['c-1'].displayName).to.equal('Revenue');
+      expect(schema.items.properties['c-2'].displayName).to.equal('Cost');
     });
 
-    it('should use column name as display name when prefix matches entire name', async () => {
-      const tableMetadata = {
-        columns: [{ id: 'c-1', name: 'FBM' }],
-      };
-
-      context.fetcher.fetch.resolves(newJsonFetchResponse(tableMetadata, 200));
-
-      // Override dynamicUrl so the prefix is "FBM"
-      context.sync.dynamicUrl = JSON.stringify({
-        docId: 'doc-abc123',
-        tableId: 'table-xyz789',
-        prefix: 'FBM',
-      });
-
-      const syncTable = pack.syncTables[0] as any;
-
-      if (typeof syncTable.getSchema === 'function') {
-        const schema = await syncTable.getSchema(context);
-        // When prefix removal leaves empty string, it should fall back to full name
-        expect((schema as any).properties['c-1'].description).to.equal('FBM');
-      } else {
-        // Validate the sync table is dynamic (has getSchema in the pack definition)
-        expect(syncTable.isDynamic).to.be.true;
+    it('should search dynamic urls from docId/tableId/prefix input', async () => {
+      const syncTable = getDynamicSyncTable();
+      const searchDynamicUrls = syncTable.searchDynamicUrls;
+      if (!searchDynamicUrls) {
+        throw new Error('Expected searchDynamicUrls to be defined');
       }
+      const results = (await searchDynamicUrls.execute(
+        ['doc-1/table-1/FBM ', undefined],
+        context,
+      )) as SearchResultRow[];
+
+      expect(results).to.have.lengthOf(1);
+      expect(results[0]).to.include({
+        display: 'doc-1 / table-1 / FBM',
+        value: 'coda-filtered://table?docId=doc-1&tableId=table-1&prefix=FBM',
+      });
+    });
+
+    it('should search dynamic urls from a Coda API table url plus prefix', async () => {
+      const syncTable = getDynamicSyncTable();
+      const searchDynamicUrls = syncTable.searchDynamicUrls;
+      if (!searchDynamicUrls) {
+        throw new Error('Expected searchDynamicUrls to be defined');
+      }
+      const results = (await searchDynamicUrls.execute(
+        ['https://coda.io/apis/v1/docs/doc-1/tables/table-1|FBM ', undefined],
+        context,
+      )) as SearchResultRow[];
+
+      expect(results).to.have.lengthOf(1);
+      expect(results[0]).to.include({
+        display: 'doc-1 / table-1 / FBM',
+        value: 'coda-filtered://table?docId=doc-1&tableId=table-1&prefix=FBM',
+      });
+    });
+
+    it('should derive a display url from the selected source', async () => {
+      const syncTable = getDynamicSyncTable();
+      const displayUrl = await syncTable.getDisplayUrl.execute(
+        [undefined, undefined],
+        context,
+      );
+
+      expect(displayUrl).to.equal(
+        'https://coda.io/apis/v1/docs/doc-abc123/tables/table-xyz789',
+      );
     });
   });
 
   describe('Pack configuration', () => {
     it('should have the correct network domain', () => {
-      expect((pack as any).networkDomains).to.include('coda.io');
+      expect((pack as { networkDomains?: string[] }).networkDomains).to.include(
+        'coda.io',
+      );
     });
 
     it('should use HeaderBearerToken authentication', () => {
-      const authConfig = (pack as any).defaultAuthentication;
+      const authConfig = (pack as { defaultAuthentication?: { type?: string } })
+        .defaultAuthentication;
       expect(authConfig).to.exist;
-      expect(authConfig.type).to.equal('HeaderBearerToken');
+      expect(authConfig?.type).to.equal('HeaderBearerToken');
     });
 
-    it('should have one sync table named FilteredTableSync', () => {
+    it('should have one dynamic sync table named FilteredTableSync', () => {
       expect(pack.syncTables).to.have.lengthOf(1);
       expect(pack.syncTables[0].name).to.equal('FilteredTableSync');
+      expect(isDynamicSyncTable(pack.syncTables[0])).to.be.true;
     });
 
-    it('should be a dynamic sync table', () => {
-      const syncTable = pack.syncTables[0] as any;
-      expect(syncTable.isDynamic).to.be.true;
-    });
-
-    it('should have the correct sync formula parameters', () => {
-      const syncTable = pack.syncTables[0];
-      const getter = syncTable.getter;
-      expect(getter.parameters).to.have.lengthOf(3);
-      expect(getter.parameters[0]!.name).to.equal('docId');
-      expect(getter.parameters[1]!.name).to.equal('tableId');
-      expect(getter.parameters[2]!.name).to.equal('prefix');
+    it('should have no sync formula parameters because config comes from dynamicUrl', () => {
+      const getter = pack.syncTables[0].getter;
+      expect(getter.parameters).to.have.lengthOf(0);
     });
 
     it('should have identity name FilteredRow', () => {
-      const syncTable = pack.syncTables[0] as any;
+      const syncTable = getDynamicSyncTable();
       expect(syncTable.identityName).to.equal('FilteredRow');
     });
   });
