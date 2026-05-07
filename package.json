@@ -22,7 +22,7 @@
   "type": "commonjs",
   "main": "pack.ts",
   "scripts": {
-    "build": "coda build pack.ts",
+    "build": "pnpm run coda:build",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
@@ -32,7 +32,7 @@
     "coda:build": "coda build pack.ts",
     "coda:validate": "coda validate pack.ts",
     "coda:upload": "coda upload pack.ts",
-    "coda:release": "coda release pack.ts 6 -n \"Portfolio polish and release\""
+    "coda:release": "coda release pack.ts"
   },
   "engines": {
     "node": ">=22.0.0"
