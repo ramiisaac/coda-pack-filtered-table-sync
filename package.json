@@ -1,6 +1,6 @@
 {
   "name": "coda-filtered-table-sync",
-  "version": "1.0.0",
+  "version": "6.0.0",
   "description": "A Coda Pack that syncs filtered columns from other Coda tables based on column name prefixes",
   "license": "MIT",
   "author": "Rami Isaac <raisaac@icloud.com>",
