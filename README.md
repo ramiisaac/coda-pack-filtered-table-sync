@@ -4,17 +4,17 @@ Filtered Table Sync is a Coda pack for syncing rows from an existing Coda table 
 
 ## Overview
 
-* Purpose: Create a dynamic sync table that mirrors a source Coda table with prefix-based column filtering.
-* Inputs: A selected source definition encoded as `docId/tableId/prefix`, `docId|tableId|prefix`, JSON, or a Coda table URL plus prefix.
-* Outputs: Rows containing only the source columns that match the prefix.
-* Audience: Coda users who need derived sync tables without exposing every source column.
+- Purpose: Create a dynamic sync table that mirrors a source Coda table with prefix-based column filtering.
+- Inputs: A selected source definition encoded as `docId/tableId/prefix`, `docId|tableId|prefix`, JSON, or a Coda table URL plus prefix.
+- Outputs: Rows containing only the source columns that match the prefix.
+- Audience: Coda users who need derived sync tables without exposing every source column.
 
 ## Requirements
 
-* Account(s): Coda account with access to the source doc and table.
-* Credentials: Coda API bearer token.
-* External setup: Identify the source doc ID and table ID before configuring the sync.
-* Limits: Results depend on the source table schema and the user’s Coda API access.
+- Account(s): Coda account with access to the source doc and table.
+- Credentials: Coda API bearer token.
+- External setup: Identify the source doc ID and table ID before configuring the sync.
+- Limits: Results depend on the source table schema and the user’s Coda API access.
 
 ## Installation
 
@@ -31,20 +31,20 @@ Filtered Table Sync is a Coda pack for syncing rows from an existing Coda table 
 
 This pack authenticates to the Coda API with a bearer token.
 
-* Method: Header bearer token.
-* Required scopes or permissions: Permission to read the source doc and table through the Coda API.
-* Where credentials are entered in Coda: In the pack account connection prompt.
+- Method: Header bearer token.
+- Required scopes or permissions: Permission to read the source doc and table through the Coda API.
+- Where credentials are entered in Coda: In the pack account connection prompt.
 
 ## Tables
 
-| Name | Identity | Description | Key columns | Notes |
-| --- | --- | --- | --- | --- |
+| Name                | Identity           | Description                                                    | Key columns                                     | Notes                                                                      |
+| ------------------- | ------------------ | -------------------------------------------------------------- | ----------------------------------------------- | -------------------------------------------------------------------------- |
 | `FilteredTableSync` | Derived row object | Syncs source rows while retaining only prefix-matched columns. | First matched column becomes the display column | Dynamic schema; column set changes with the chosen prefix and source table |
 
 ## Columns
 
-| Name | Type | Description | Source |
-| --- | --- | --- | --- |
+| Name                          | Type | Description                                                                   | Source                                       |
+| ----------------------------- | ---- | ----------------------------------------------------------------------------- | -------------------------------------------- |
 | Prefix-matched source columns | Text | Only source columns whose names start with the configured prefix are included | Source Coda table columns filtered by prefix |
 
 ## Example usage
@@ -58,29 +58,29 @@ This pack authenticates to the Coda API with a bearer token.
 
 ## Limitations
 
-* The schema is dynamic and depends entirely on the current source table metadata.
-* Only columns with names that start with the configured prefix are included.
-* Returned values are treated as strings in the generated schema.
+- The schema is dynamic and depends entirely on the current source table metadata.
+- Only columns with names that start with the configured prefix are included.
+- Returned values are treated as strings in the generated schema.
 
 ## Troubleshooting
 
-| Problem | Likely cause | Resolution |
-| --- | --- | --- |
-| No columns appear | No source column names matched the prefix | Verify the prefix and source table metadata |
-| Sync fails | Invalid doc ID or table ID | Recheck the source identifiers |
-| Authentication error | Missing or invalid Coda token | Reconnect with a valid Coda API token |
+| Problem              | Likely cause                              | Resolution                                  |
+| -------------------- | ----------------------------------------- | ------------------------------------------- |
+| No columns appear    | No source column names matched the prefix | Verify the prefix and source table metadata |
+| Sync fails           | Invalid doc ID or table ID                | Recheck the source identifiers              |
+| Authentication error | Missing or invalid Coda token             | Reconnect with a valid Coda API token       |
 
 ## Development notes
 
-* Entry point: `pack.ts`
-* Build: `pnpm run build`
-* Lint: `pnpm run lint`
-* Test: `pnpm run test`
+- Entry point: `pack.ts`
+- Build: `pnpm run build`
+- Lint: `pnpm run lint`
+- Test: `pnpm run test`
 
 ## Repository
 
-* Source: https://github.com/ramiisaac/coda_filtered-table-sync
-* Issue tracking: https://github.com/ramiisaac/coda_filtered-table-sync/issues
+- Source: https://github.com/ramiisaac/coda-pack-filtered-table-sync
+- Issue tracking: https://github.com/ramiisaac/coda-pack-filtered-table-sync/issues
 
 ## License
 

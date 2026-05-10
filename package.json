@@ -1,16 +1,16 @@
 {
-  "name": "coda-filtered-table-sync",
+  "name": "coda-pack-filtered-table-sync",
   "version": "6.0.0",
   "description": "A Coda Pack that syncs filtered columns from other Coda tables based on column name prefixes",
   "license": "MIT",
   "author": "Rami Isaac <raisaac@icloud.com>",
   "repository": {
     "type": "git",
-    "url": "https://github.com/ramiisaac/coda_filtered-table-sync"
+    "url": "https://github.com/ramiisaac/coda-pack-filtered-table-sync.git"
   },
-  "homepage": "https://github.com/ramiisaac/coda_filtered-table-sync#readme",
+  "homepage": "https://github.com/ramiisaac/coda-pack-filtered-table-sync#readme",
   "bugs": {
-    "url": "https://github.com/ramiisaac/coda_filtered-table-sync/issues"
+    "url": "https://github.com/ramiisaac/coda-pack-filtered-table-sync/issues"
   },
   "keywords": [
     "coda",
